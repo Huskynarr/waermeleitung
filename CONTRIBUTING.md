@@ -15,3 +15,5 @@ Thank you for your interest in contributing to scientific visualizations at Albe
 8. **Screenshot**: after visible changes, update `screenshot.png` (960×600, `index.html?demo=1&lang=de`), e.g.
    `google-chrome --headless=new --window-size=960,600 --screenshot=screenshot.png "file://$PWD/index.html?demo=1&lang=de"`.
 9. Update `CHANGELOG.md` with every merge request.
+10. **Where to push**: open merge requests on elrond (gitlab.mathematik.privat). gitlab.uni-freiburg.de and
+    GitHub are push mirrors; commits made there are overwritten.

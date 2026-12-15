@@ -44,5 +44,11 @@ Benötigt `python3-gi` und `gir1.2-webkit2-4.1` (Ubuntu 24.04).
 Das Bau-Skript `tools/spiele-bauen.sh` im Repo `math-it/mathematik-startseite` übernimmt
 `index.html` und `screenshot.png` in das Spiele-Paket.
 
+## Repository und Spiegel
+
+- Hauptrepo: `git@elrond.mathematik.privat:math-it/waermeleitung.git` (gitlab.mathematik.privat) – hier entwickeln.
+- Spiegel (automatisch, nur lesen): https://gitlab.uni-freiburg.de/math-it/waermeleitung und
+  https://github.com/Huskynarr/waermeleitung
+
 ## Lizenz
 MIT, siehe [LICENSE](LICENSE).

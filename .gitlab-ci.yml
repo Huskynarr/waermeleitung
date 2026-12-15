@@ -1,7 +1,18 @@
 stages:
   - test
 
-test-syntax:
+# Dieses Repo liegt auf elrond (gitlab.mathematik.privat) und wird nach
+# gitlab.uni-freiburg.de und GitHub gespiegelt. Auf elrond laufen Container-Jobs
+# nur auf Runnern mit Tag "docker", auf gitlab.uni-freiburg.de ohne Tag.
+.elrond: &elrond
+  tags: [docker]
+  rules:
+    - if: $CI_SERVER_HOST == "elrond.mathematik.privat"
+.extern: &extern
+  rules:
+    - if: $CI_SERVER_HOST != "elrond.mathematik.privat"
+
+.test-syntax:
   stage: test
   image: python:3.11-slim
   script:
@@ -21,9 +32,25 @@ test-syntax:
           sys.exit("Externe Ressource: " + treffer.group(0))
       PY
 
-test-js:
+.test-js:
   stage: test
   image: node:22-alpine
   script:
     - node -e 'const s=require("fs").readFileSync("index.html","utf8");const m=[...s.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)];if(!m.length)process.exit(1);require("fs").writeFileSync("/tmp/app.js",m.map(x=>x[1]).join("\n;\n"))'
     - node --check /tmp/app.js
+
+test-syntax:
+  extends: .test-syntax
+  <<: *extern
+
+test-js:
+  extends: .test-js
+  <<: *extern
+
+test-syntax-mi:
+  extends: .test-syntax
+  <<: *elrond
+
+test-js-mi:
+  extends: .test-js
+  <<: *elrond
