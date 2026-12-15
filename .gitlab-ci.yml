@@ -11,7 +11,15 @@ test-syntax:
     - test -f screenshot.png
     - bash -n start-waermeleitung
     # keine externen Ressourcen (Skripte, Stylesheets, Bilder, Fonts)
-    - "! grep -nE '<(script|link|img|iframe|source)[^>]+(src|href)=\"https?://|url\\([\"\x27]?https?://|@import +[\"\x27]?https?://' index.html"
+    - |
+      python3 - <<'PY'
+      import re, sys
+      s = open("index.html", encoding="utf-8").read()
+      muster = r"""<(script|link|img|iframe|source)[^>]+(src|href)=["']https?://|url\(["']?https?://|@import +["']?https?://"""
+      treffer = re.search(muster, s)
+      if treffer:
+          sys.exit("Externe Ressource: " + treffer.group(0))
+      PY
 
 test-js:
   stage: test
