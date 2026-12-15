@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wärmeleitung</title>
+<style>
+  :root {
+    --blau: #344A9A; --blau-hell: #e9ecf6; --text: #1c1f26; --schwach: #4b5563; --grund: #f6f7fb;
+    --kachel: #ffffff; --rahmen: #dfe3ee; --schatten: 0 1px 3px rgba(0, 0, 40, .08);
+    --gut: #1b7a3a; --schlecht: #b42318; --wand: #3b3f4a;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --blau: #9fb2ff; --blau-hell: #232a45; --text: #e8eaf0; --schwach: #b4bac8; --grund: #12141a;
+      --kachel: #1b1e27; --rahmen: #2d313b; --schatten: none; --gut: #6fd08c; --schlecht: #ff8a80; --wand: #c9ccd6;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--grund); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 10px 12px 32px; }
+  h1 { font-size: 19px; margin: 0 0 2px; }
+  .unter { margin: 0 0 8px; color: var(--schwach); font-size: 14px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+  .flaeche { background: var(--kachel); border: 1px solid var(--rahmen); border-radius: 12px; box-shadow: var(--schatten); padding: 10px; }
+  .buehne { position: relative; width: 100%; }
+  canvas#feld { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 8px; touch-action: none; cursor: crosshair; }
+  canvas#feld:focus-visible { outline: 3px solid var(--blau); outline-offset: 2px; }
+  .zeile { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  button, select { font: inherit; font-size: 14px; }
+  .knopf { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 11px; border-radius: 8px;
+    border: 1px solid var(--rahmen); background: var(--kachel); color: var(--text); font-weight: 600; cursor: pointer; }
+  .knopf:hover { border-color: var(--blau); }
+  .knopf[aria-pressed="true"] { background: var(--blau); border-color: var(--blau); color: var(--kachel); }
+  .knopf.haupt { background: var(--blau); color: var(--kachel); border-color: var(--blau); }
+  .knopf:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid var(--blau); outline-offset: 2px; }
+  select { min-height: 36px; border-radius: 8px; border: 1px solid var(--rahmen); background: var(--kachel); color: var(--text); padding: 4px 8px; max-width: 100%; }
+  .aufgabe { background: var(--blau-hell); border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
+  .aufgabe strong { color: var(--blau); }
+  .meldung { min-height: 1.5em; font-weight: 600; margin: 6px 0; }
+  .meldung.gut { color: var(--gut); } .meldung.schlecht { color: var(--schlecht); }
+  .werte { font-variant-numeric: tabular-nums; font-size: 14px; margin: 4px 0; }
+  .werte div { display: flex; justify-content: space-between; gap: 8px; }
+  label.regler { display: block; font-size: 14px; margin-top: 8px; }
+  input[type=range] { width: 100%; accent-color: var(--blau); }
+  .warnung { color: var(--schlecht); font-weight: 600; font-size: 13px; }
+  .klein { font-size: 13px; color: var(--schwach); }
+  canvas#verlauf { display: block; width: 100%; height: 110px; margin-top: 8px; }
+  .skala { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--schwach); margin-top: 6px; }
+  .skala span.balken { flex: 1; height: 10px; border-radius: 5px; }
+  details { margin-top: 14px; background: var(--kachel); border: 1px solid var(--rahmen); border-radius: 12px; padding: 10px 14px; }
+  summary { cursor: pointer; font-weight: 700; color: var(--blau); }
+  .formel { font-family: "Cambria Math", "STIX Two Math", serif; background: var(--blau-hell); padding: 6px 10px; border-radius: 6px; display: inline-block; margin: 4px 0; }
+  .nur-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1 data-t="titel">Wärmeleitung</h1>
+  <p class="unter" data-t="unter"></p>
+  <div class="layout">
+    <div class="flaeche">
+      <div class="buehne">
+        <canvas id="feld" tabindex="0" role="application" aria-describedby="feld-hilfe"></canvas>
+      </div>
+      <p id="feld-hilfe" class="klein" data-t="feldHilfe"></p>
+      <div class="zeile" role="group" id="werkzeuge" aria-label="">
+        <button class="knopf" type="button" data-werkzeug="heiz" aria-pressed="true"></button>
+        <button class="knopf" type="button" data-werkzeug="kuehl" aria-pressed="false"></button>
+        <button class="knopf" type="button" data-werkzeug="wand" aria-pressed="false"></button>
+        <button class="knopf" type="button" data-werkzeug="radier" aria-pressed="false"></button>
+      </div>
+      <div class="zeile">
+        <button class="knopf haupt" type="button" id="start"></button>
+        <button class="knopf" type="button" id="schritt"></button>
+        <button class="knopf" type="button" id="zurueck"></button>
+        <button class="knopf" type="button" id="leeren"></button>
+        <button class="knopf" type="button" id="tempo" aria-pressed="false"></button>
+      </div>
+      <div class="skala" aria-hidden="true"><span>0 °C</span><span class="balken" id="skala"></span><span>100 °C</span></div>
+    </div>
+    <div class="flaeche">
+      <label class="klein" for="level" data-t="levelWahl"></label>
+      <select id="level"></select>
+      <div class="aufgabe" id="aufgabe"></div>
+      <div class="meldung" id="meldung" aria-live="polite"></div>
+      <div class="werte" id="werte"></div>
+      <canvas id="verlauf" aria-hidden="true"></canvas>
+      <label class="regler" for="rregler"><span data-t="regler"></span> <strong id="rwert"></strong></label>
+      <input type="range" id="rregler" min="0.02" max="0.4" step="0.01" value="0.2">
+      <div class="klein" id="dtinfo"></div>
+      <div class="warnung" id="warnung" aria-live="polite"></div>
+    </div>
+  </div>
+  <details>
+    <summary data-t="mathe"></summary>
+    <div id="mathe-text"></div>
+  </details>
+</main>
+<script>
+"use strict";
+const TEXTE = {
+  de: {
+    titel: "Wärmeleitung",
+    unter: "Eine Kupferplatte (20 cm × 15 cm) als Gitter: Male Heiz- und Kühlpunkte, ziehe Isolierwände und lass die Zeit laufen.",
+    feldHilfe: "Maus/Finger: malen (ziehen). Tastatur: Pfeiltasten bewegen den Cursor, Leertaste setzt, 1–4 wählt das Werkzeug, P startet/stoppt.",
+    werkzeuge: "Werkzeuge", heiz: "🔥 Heizpunkt", kuehl: "❄ Kühlpunkt", wand: "▮ Wand", radier: "⌫ Radierer",
+    start: "▶ Start", pause: "⏸ Pause", schritt: "⏭ +0,5 s", zurueck: "↺ Zeit zurück", leeren: "🗑 Alles löschen", tempo: "⏩ 4×",
+    levelWahl: "Aufgabe",
+    regler: "Zahl r = α·Δt/h² =", dtinfo: (dt, max) => `Δt = ${dt} s · Stabilitätsgrenze Δt ≤ h²/(4α) = ${max} s`,
+    instabil: "⚠ r > 0,25: Das explizite Verfahren ist instabil – kleine Fehler wachsen bei jedem Schritt!",
+    explodiert: "💥 Die Rechnung ist explodiert (Werte über 10⁶ °C). Das ist kein physikalischer Effekt, sondern numerische Instabilität. Regler unter 0,25 stellen und „Zeit zurück“.",
+    zeit: "Zeit", messstelle: "Messstelle", heizpunkte: "Heizpunkte", kuehlpunkte: "Kühlpunkte", waende: "Wandzellen",
+    gesperrt: "Hier darf nichts gesetzt werden.", limit: (w) => `Limit für ${w} erreicht.`,
+    geschafft: (t) => `✔ Geschafft nach ${t} s! Weiter mit der nächsten Aufgabe.`,
+    verfehlt: "✘ Ziel verfehlt. Verändere die Anordnung und versuche es noch einmal („Zeit zurück“).",
+    zuWarm: (n) => `✘ Messstelle ${n} ist zu warm geworden.`,
+    bewegt: "Cursor", gesetzt: "gesetzt", entfernt: "entfernt",
+    erreicht: "erreicht", offen: "offen", ok: "ok", verletzt: "verletzt",
+    min: "mind.", max: "höchstens", labor: "Freies Experimentieren ohne Ziel. Probiere den Stabilitätsregler aus!",
+    level: [
+      { name: "1 · Erste Wärme", text: "Bringe die Messstelle A in 10 s auf mindestens 55 °C – mit höchstens 3 Heizpunkten. Im schraffierten Kreis darfst du nichts setzen." },
+      { name: "2 · Weiter Weg", text: "Heizpunkte nur im linken Streifen erlaubt (höchstens 6). A muss in 20 s 43 °C erreichen. Wände sind erlaubt." },
+      { name: "3 · Wärmeschutz", text: "Der Heizblock in der Mitte ist fest. A soll in 15 s 50 °C erreichen, B darf dabei nie über 30 °C steigen. Du hast höchstens 24 Wandzellen." },
+      { name: "4 · Abkühlen", text: "Die Platte ist 90 °C heiß. Kühle A in 10 s auf höchstens 38 °C – mit höchstens 3 Kühlpunkten." },
+      { name: "5 · Zwei Ecken", text: "A und B sollen in 12 s je 70 °C erreichen. Nur 2 Heizpunkte, aber bis zu 36 Wandzellen. Tipp: Isolierung hält die Wärme zusammen." },
+      { name: "6 · Labor", text: "" }
+    ],
+    mathe: "Die Mathematik dahinter",
+    matheHtml: `
+<p>Die Temperatur <i>u</i>(<i>x</i>, <i>y</i>, <i>t</i>) in einer dünnen Platte erfüllt die <b>Wärmeleitungsgleichung</b></p>
+<p class="formel">∂u/∂t = α · (∂²u/∂x² + ∂²u/∂y²) = α · Δu</p>
+<p>Dabei ist α die Temperaturleitfähigkeit (Kupfer: α ≈ 1,11 cm²/s). Die Gleichung sagt: Eine Stelle wird wärmer, wenn ihre Umgebung im Mittel wärmer ist als sie selbst – Wärme fließt von warm nach kalt.</p>
+<h3>Finite Differenzen</h3>
+<p>Wir ersetzen die Platte durch ein Gitter mit Abstand h = 0,5 cm und die Zeit durch Schritte der Länge Δt. Die zweiten Ableitungen werden durch Differenzenquotienten angenähert (5-Punkte-Stern):</p>
+<p class="formel">Δu ≈ (u<sub>links</sub> + u<sub>rechts</sub> + u<sub>oben</sub> + u<sub>unten</sub> − 4u) / h²</p>
+<p>Das <b>explizite Euler-Verfahren</b> berechnet daraus den nächsten Zeitschritt:</p>
+<p class="formel">u<sub>neu</sub> = u + r · (u<sub>links</sub> + u<sub>rechts</sub> + u<sub>oben</sub> + u<sub>unten</sub> − 4u), &nbsp; r = α·Δt/h²</p>
+<p>Für r ≤ 1/4 ist u<sub>neu</sub> ein gewichteter Mittelwert (alle Gewichte ≥ 0) aus der Zelle und ihren Nachbarn. Dann kann kein neues Maximum oder Minimum entstehen – das Verfahren ist stabil.</p>
+<h3>Warum explodiert es für r &gt; 1/4?</h3>
+<p>Das Gewicht der Zelle selbst ist 1 − 4r. Für r &gt; 1/4 wird es negativ. Besonders schlimm trifft es ein Schachbrettmuster (+ε, −ε, +ε, …): Es wird in jedem Schritt mit dem Faktor 1 − 8r multipliziert. Für r = 0,3 ist das −1,4 – die Störung wächst um 40 % pro Schritt und nach 100 Schritten um den Faktor 10¹⁴. Schon Rundungsfehler reichen als Auslöser. Diese <b>Stabilitätsbedingung</b></p>
+<p class="formel">Δt ≤ h² / (4α)</p>
+<p>ist eine Bedingung vom Typ der CFL-Bedingung (Courant–Friedrichs–Lewy): Halbiert man die Gitterweite h, muss man Δt vierteln. Implizite Verfahren (z. B. Crank–Nicolson) haben diese Einschränkung nicht, müssen dafür aber in jedem Schritt ein großes lineares Gleichungssystem lösen.</p>
+<h3>Randbedingungen</h3>
+<p>Heiz- und Kühlpunkte halten ihre Temperatur fest (Dirichlet-Bedingung, 100 °C bzw. 0 °C). Wände und der Plattenrand sind isoliert: Über sie fließt keine Wärme (Neumann-Bedingung ∂u/∂n = 0). Im Programm fehlt dafür einfach der entsprechende Nachbar im 5-Punkte-Stern.</p>
+<p>Beobachtung aus Aufgabe 1: Drei Heizpunkte verteilt wirken stärker als drei nebeneinander – denn benachbarte Heizpunkte „teilen“ sich dieselbe kühle Umgebung.</p>`
+  },
+  en: {
+    titel: "Heat conduction",
+    unter: "A copper plate (20 cm × 15 cm) as a grid: paint heaters and coolers, draw insulating walls and let time run.",
+    feldHilfe: "Mouse/finger: paint (drag). Keyboard: arrow keys move the cursor, space places, 1–4 selects the tool, P starts/stops.",
+    werkzeuge: "Tools", heiz: "🔥 Heater", kuehl: "❄ Cooler", wand: "▮ Wall", radier: "⌫ Eraser",
+    start: "▶ Start", pause: "⏸ Pause", schritt: "⏭ +0.5 s", zurueck: "↺ Reset time", leeren: "🗑 Clear all", tempo: "⏩ 4×",
+    levelWahl: "Task",
+    regler: "Number r = α·Δt/h² =", dtinfo: (dt, max) => `Δt = ${dt} s · stability limit Δt ≤ h²/(4α) = ${max} s`,
+    instabil: "⚠ r > 0.25: the explicit scheme is unstable – small errors grow with every step!",
+    explodiert: "💥 The computation exploded (values above 10⁶ °C). This is not physics but numerical instability. Set the slider below 0.25 and press “Reset time”.",
+    zeit: "Time", messstelle: "Sensor", heizpunkte: "Heaters", kuehlpunkte: "Coolers", waende: "Wall cells",
+    gesperrt: "Nothing may be placed here.", limit: (w) => `Limit for ${w} reached.`,
+    geschafft: (t) => `✔ Done after ${t} s! On to the next task.`,
+    verfehlt: "✘ Goal missed. Change the arrangement and try again (“Reset time”).",
+    zuWarm: (n) => `✘ Sensor ${n} got too warm.`,
+    bewegt: "Cursor", gesetzt: "placed", entfernt: "removed",
+    erreicht: "reached", offen: "open", ok: "ok", verletzt: "violated",
+    min: "at least", max: "at most", labor: "Free experimenting without a goal. Try the stability slider!",
+    level: [
+      { name: "1 · First warmth", text: "Bring sensor A to at least 55 °C within 10 s – with at most 3 heaters. Nothing may be placed inside the hatched circle." },
+      { name: "2 · Long way", text: "Heaters only in the left strip (at most 6). A must reach 43 °C within 20 s. Walls are allowed." },
+      { name: "3 · Heat shield", text: "The heating block in the middle is fixed. A must reach 50 °C within 15 s while B must never exceed 30 °C. You have at most 24 wall cells." },
+      { name: "4 · Cooling down", text: "The plate is 90 °C hot. Cool A down to at most 38 °C within 10 s – with at most 3 coolers." },
+      { name: "5 · Two corners", text: "A and B must each reach 70 °C within 12 s. Only 2 heaters, but up to 36 wall cells. Hint: insulation keeps the heat together." },
+      { name: "6 · Lab", text: "" }
+    ],
+    mathe: "The maths behind it",
+    matheHtml: `
+<p>The temperature <i>u</i>(<i>x</i>, <i>y</i>, <i>t</i>) in a thin plate satisfies the <b>heat equation</b></p>
+<p class="formel">∂u/∂t = α · (∂²u/∂x² + ∂²u/∂y²) = α · Δu</p>
+<p>Here α is the thermal diffusivity (copper: α ≈ 1.11 cm²/s). The equation says: a point gets warmer if its surroundings are on average warmer than itself – heat flows from warm to cold.</p>
+<h3>Finite differences</h3>
+<p>We replace the plate by a grid with spacing h = 0.5 cm and time by steps of length Δt. Second derivatives are approximated by difference quotients (five-point stencil):</p>
+<p class="formel">Δu ≈ (u<sub>left</sub> + u<sub>right</sub> + u<sub>up</sub> + u<sub>down</sub> − 4u) / h²</p>
+<p>The <b>explicit Euler method</b> then computes the next time step:</p>
+<p class="formel">u<sub>new</sub> = u + r · (u<sub>left</sub> + u<sub>right</sub> + u<sub>up</sub> + u<sub>down</sub> − 4u), &nbsp; r = α·Δt/h²</p>
+<p>For r ≤ 1/4, u<sub>new</sub> is a weighted average (all weights ≥ 0) of the cell and its neighbours. Then no new maximum or minimum can appear – the scheme is stable.</p>
+<h3>Why does it explode for r &gt; 1/4?</h3>
+<p>The weight of the cell itself is 1 − 4r, which becomes negative for r &gt; 1/4. A checkerboard pattern (+ε, −ε, +ε, …) is hit hardest: it is multiplied by 1 − 8r in every step. For r = 0.3 this is −1.4 – the disturbance grows by 40 % per step, and by a factor of 10¹⁴ after 100 steps. Rounding errors are enough to trigger it. This <b>stability condition</b></p>
+<p class="formel">Δt ≤ h² / (4α)</p>
+<p>is a condition of CFL type (Courant–Friedrichs–Lewy): halving the grid spacing h forces you to quarter Δt. Implicit schemes (e.g. Crank–Nicolson) do not have this restriction but must solve a large linear system in every step.</p>
+<h3>Boundary conditions</h3>
+<p>Heaters and coolers keep their temperature fixed (Dirichlet condition, 100 °C or 0 °C). Walls and the plate edge are insulated: no heat flows across them (Neumann condition ∂u/∂n = 0). In the program the corresponding neighbour is simply left out of the stencil.</p>
+<p>Observation from task 1: three heaters spread out are stronger than three side by side – neighbouring heaters “share” the same cool surroundings.</p>`
+  }
+};
+
+/* ---------- Sprache ---------- */
+const sprachParam = new URLSearchParams(location.search).get("lang");
+const SPRACHE = (sprachParam === "en" || sprachParam === "de") ? sprachParam
+  : ((navigator.language || "de").toLowerCase().startsWith("en") ? "en" : "de");
+const T = TEXTE[SPRACHE];
+document.documentElement.lang = SPRACHE;
+document.title = T.titel;
+const bewegungAus = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- Modell ---------- */
+const NX = 40, NY = 30, H = 0.5, ALPHA = 1.11;
+const N = NX * NY;
+const NORMAL = 0, HEIZ = 1, KUEHL = 2, WAND = 3, FEST = 4;
+let temp = new Float64Array(N), puffer = new Float64Array(N);
+const typ = new Uint8Array(N);
+let r = 0.2, t = 0, laeuft = false, explodiert = false, tempo = 1;
+let fertig = false, verlauf = [];
+let levelNr = 0;
+
+const LEVEL = [
+  { t0: 20, ende: 10, sensoren: [{ n: "A", x: 20, y: 15, ziel: "min", wert: 55, sperr: 6 }], max: { heiz: 3, kuehl: 0, wand: 0 } },
+  { t0: 20, ende: 20, sensoren: [{ n: "A", x: 13, y: 15, ziel: "min", wert: 43 }], max: { heiz: 6, kuehl: 0, wand: 40 }, heizZone: (x) => x <= 4 },
+  { t0: 20, ende: 15, sensoren: [{ n: "A", x: 14, y: 15, ziel: "min", wert: 50, sperr: 1 }, { n: "B", x: 27, y: 15, ziel: "max", wert: 30, sperr: 1 }],
+    max: { heiz: 0, kuehl: 0, wand: 24 }, fest: () => { for (let y = 10; y <= 20; y++) setze(20, y, FEST); } },
+  { t0: 90, ende: 10, sensoren: [{ n: "A", x: 20, y: 15, ziel: "max", wert: 38, sperr: 4 }], max: { heiz: 0, kuehl: 3, wand: 0 } },
+  { t0: 20, ende: 12, sensoren: [{ n: "A", x: 4, y: 4, ziel: "min", wert: 70, sperr: 3 }, { n: "B", x: 35, y: 25, ziel: "min", wert: 70, sperr: 3 }],
+    max: { heiz: 2, kuehl: 0, wand: 36 } },
+  { t0: 20, ende: Infinity, sensoren: [{ n: "A", x: 20, y: 15, ziel: null }], max: { heiz: Infinity, kuehl: Infinity, wand: Infinity }, labor: true }
+];
+const L = () => LEVEL[levelNr];
+const idx = (x, y) => y * NX + x;
+function setze(x, y, art) { typ[idx(x, y)] = art; }
+
+function gesperrt(x, y, art) {
+  const lv = L();
+  for (const s of lv.sensoren) {
+    if (x === s.x && y === s.y) return true;
+    if (s.sperr && Math.hypot(x - s.x, y - s.y) < s.sperr) return true;
+  }
+  if (typ[idx(x, y)] === FEST) return true;
+  if (art === HEIZ && lv.heizZone && !lv.heizZone(x)) return true;
+  return false;
+}
+function anzahl(art) { let n = 0; for (let i = 0; i < N; i++) if (typ[i] === art) n++; return n; }
+function fixwert(i) { return typ[i] === KUEHL ? 0 : 100; }
+
+function temperaturReset() {
+  temp.fill(L().t0);
+  for (let i = 0; i < N; i++) if (typ[i] === HEIZ || typ[i] === KUEHL || typ[i] === FEST) temp[i] = fixwert(i);
+  t = 0; explodiert = false; fertig = false; verlauf = [messwerte()];
+}
+function levelLaden(n) {
+  levelNr = n; laeuft = false;
+  typ.fill(NORMAL);
+  if (L().fest) L().fest();
+  if (new URLSearchParams(location.search).get("demo") === "1" && n === 0) {
+    setze(14, 15, HEIZ); setze(26, 15, HEIZ); setze(20, 9, HEIZ);
+  }
+  temperaturReset();
+  meldung("", "");
+  aufgabeZeigen();
+  allesZeichnen();
+}
+
+function schrittRechnen() {
+  const T0 = temp, U = puffer;
+  for (let y = 0; y < NY; y++) {
+    for (let x = 0; x < NX; x++) {
+      const i = y * NX + x, a = typ[i];
+      if (a !== NORMAL) { U[i] = T0[i]; continue; }
+      const c = T0[i]; let s = 0;
+      if (x > 0 && typ[i - 1] !== WAND) s += T0[i - 1] - c;
+      if (x < NX - 1 && typ[i + 1] !== WAND) s += T0[i + 1] - c;
+      if (y > 0 && typ[i - NX] !== WAND) s += T0[i - NX] - c;
+      if (y < NY - 1 && typ[i + NX] !== WAND) s += T0[i + NX] - c;
+      U[i] = c + r * s;
+    }
+  }
+  temp = U; puffer = T0;
+  t += dt();
+}
+const dt = () => r * H * H / ALPHA;
+const dtMax = H * H / (4 * ALPHA);
+function messwerte() { return L().sensoren.map((s) => temp[idx(s.x, s.y)]); }
+
+/* Zielprüfung nach jedem Schritt */
+function pruefen() {
+  if (fertig) return;
+  let maxAbs = 0;
+  for (let i = 0; i < N; i++) { const v = Math.abs(temp[i] - 50); if (!(v <= maxAbs)) maxAbs = isFinite(v) ? v : Infinity; }
+  if (!(maxAbs < 1e6)) {
+    explodiert = true; laeuft = false; fertig = true;
+    meldung(T.explodiert, "schlecht"); knopfText(); return;
+  }
+  // Werte außerhalb [0, 100] °C sind unphysikalisch (Instabilität): dann nichts werten
+  const unphysikalisch = maxAbs > 50.5;
+  if (unphysikalisch) {
+    if (!L().labor && t >= L().ende - 1e-9) { fertig = true; laeuft = false; meldung(T.instabil, "schlecht"); knopfText(); }
+    return;
+  }
+  const lv = L(); if (lv.labor) return;
+  const w = messwerte();
+  for (let k = 0; k < lv.sensoren.length; k++) {
+    const s = lv.sensoren[k];
+    if (s.ziel === "max" && w[k] > s.wert && lv.sensoren.some((q) => q.ziel === "min")) {
+      fertig = true; laeuft = false; meldung(T.zuWarm(s.n), "schlecht"); knopfText(); return;
+    }
+  }
+  const minErfuellt = lv.sensoren.every((s, k) => s.ziel !== "min" || verlauf.some((v) => v[k] >= s.wert) || w[k] >= s.wert);
+  const hatMin = lv.sensoren.some((s) => s.ziel === "min");
+  const hatMaxOhneMin = !hatMin;
+  if (hatMaxOhneMin) {
+    if (lv.sensoren.every((s, k) => w[k] <= s.wert)) return erfolg();
+  } else if (minErfuellt && (!lv.sensoren.some((s) => s.ziel === "max") || t >= lv.ende - 1e-9)) {
+    return erfolg();
+  }
+  if (t >= lv.ende - 1e-9) {
+    if (hatMin && minErfuellt) return erfolg();
+    fertig = true; laeuft = false; meldung(T.verfehlt, "schlecht"); knopfText();
+  }
+}
+function erfolg() {
+  fertig = true; laeuft = false;
+  meldung(T.geschafft(zahl(Math.min(t, L().ende), 1)), "gut");
+  try {
+    const k = "spiel-waermeleitung-geschafft";
+    const g = JSON.parse(localStorage.getItem(k) || "[]");
+    if (!g.includes(levelNr)) { g.push(levelNr); localStorage.setItem(k, JSON.stringify(g)); }
+  } catch (e) { /* localStorage evtl. gesperrt */ }
+  levelListe();
+  knopfText();
+}
+
+/* Zeit vorrücken um sekunden (für Animation und Schritt-Knopf) */
+function vorruecken(sekunden) {
+  const ziel = t + sekunden;
+  let guard = 0;
+  while (t < ziel - 1e-9 && !fertig && guard++ < 20000) {
+    if (!L().labor && t >= L().ende - 1e-9) break;
+    schrittRechnen();
+    verlauf.push(messwerte());
+    pruefen();
+    if (explodiert) break;
+  }
+  if (verlauf.length > 4000) verlauf = verlauf.filter((_, i) => i % 2 === 0);
+}
+
+/* ---------- Darstellung ---------- */
+const feld = document.getElementById("feld");
+const ctx = feld.getContext("2d");
+const bild = document.createElement("canvas"); bild.width = NX; bild.height = NY;
+const bctx = bild.getContext("2d");
+const bdaten = bctx.createImageData(NX, NY);
+const verlaufCv = document.getElementById("verlauf");
+const vctx = verlaufCv.getContext("2d");
+let cursor = { x: 20, y: 15, sichtbar: false };
+
+const FARBSTOPPS = [[0, [33, 64, 154]], [20, [120, 175, 230]], [40, [235, 240, 245]], [60, [250, 205, 90]], [80, [235, 110, 40]], [100, [170, 20, 30]]];
+function farbe(v) {
+  if (!isFinite(v)) return [255, 0, 255];
+  if (v <= 0) { const k = Math.min(1, -v / 100); return [33 * (1 - k), 64 * (1 - k), 154 * (1 - k)]; }
+  if (v >= 100) { const k = Math.min(1, (v - 100) / 100); return [170 + 85 * k, 20 + 235 * k, 30 + 225 * k]; }
+  for (let j = 1; j < FARBSTOPPS.length; j++) {
+    const [a, ca] = FARBSTOPPS[j - 1], [b, cb] = FARBSTOPPS[j];
+    if (v <= b) { const k = (v - a) / (b - a); return ca.map((c, m) => c + (cb[m] - c) * k); }
+  }
+  return FARBSTOPPS[FARBSTOPPS.length - 1][1];
+}
+document.getElementById("skala").style.background = "linear-gradient(90deg," +
+  FARBSTOPPS.map(([v, c]) => `rgb(${c.join(",")}) ${v}%`).join(",") + ")";
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function groesse() {
+  const dpr = window.devicePixelRatio || 1;
+  const b = feld.clientWidth, h = Math.round(b * 3 / 4);
+  feld.width = Math.round(b * dpr); feld.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const vb = verlaufCv.clientWidth, vh = verlaufCv.clientHeight;
+  verlaufCv.width = Math.round(vb * dpr); verlaufCv.height = Math.round(vh * dpr);
+  vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  allesZeichnen();
+}
+
+function zeichnen() {
+  const b = feld.clientWidth, h = b * 3 / 4, z = b / NX;
+  const d = bdaten.data;
+  for (let i = 0; i < N; i++) {
+    const c = farbe(temp[i]);
+    d[4 * i] = c[0]; d[4 * i + 1] = c[1]; d[4 * i + 2] = c[2]; d[4 * i + 3] = 255;
+  }
+  bctx.putImageData(bdaten, 0, 0);
+  ctx.imageSmoothingEnabled = !explodiert;
+  ctx.drawImage(bild, 0, 0, b, h);
+  const lv = L();
+  // Sperrzonen / erlaubte Zonen schraffieren
+  ctx.save();
+  ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 1;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const i = idx(x, y);
+    if (typ[i] !== NORMAL) continue;
+    const sperr = lv.sensoren.some((s) => s.sperr && Math.hypot(x - s.x, y - s.y) < s.sperr && !(x === s.x && y === s.y));
+    if (sperr) {
+      ctx.beginPath(); ctx.moveTo(x * z, (y + 1) * z); ctx.lineTo((x + 1) * z, y * z); ctx.stroke();
+    }
+  }
+  lv.sensoren.forEach((s) => {
+    if (!s.sperr || s.sperr < 2) return;
+    ctx.beginPath(); ctx.arc((s.x + .5) * z, (s.y + .5) * z, (s.sperr - .5) * z, 0, 2 * Math.PI);
+    ctx.setLineDash([5, 4]); ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  });
+  if (lv.heizZone) {
+    let xm = 0; while (xm < NX && lv.heizZone(xm)) xm++;
+    ctx.strokeStyle = "rgba(52,74,154,.9)"; ctx.setLineDash([6, 4]); ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, xm * z - 2, h - 2); ctx.setLineDash([]);
+  }
+  ctx.restore();
+  // Objekte
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+    const a = typ[idx(x, y)];
+    if (a === NORMAL) continue;
+    const px = x * z, py = y * z;
+    if (a === WAND) { ctx.fillStyle = "#3b3f4a"; ctx.fillRect(px, py, z + 0.5, z + 0.5); ctx.fillStyle = "#6b7080"; ctx.fillRect(px + z * .2, py + z * .2, z * .6, z * .6); }
+    else if (a === HEIZ || a === FEST) {
+      ctx.fillStyle = a === FEST ? "#7a0d16" : "#c0141e"; ctx.fillRect(px + 1, py + 1, z - 2, z - 2);
+      ctx.fillStyle = "#fff"; ctx.fillRect(px + z * .45, py + z * .2, z * .1, z * .6); ctx.fillRect(px + z * .2, py + z * .45, z * .6, z * .1);
+    } else if (a === KUEHL) {
+      ctx.fillStyle = "#1d3fa8"; ctx.fillRect(px + 1, py + 1, z - 2, z - 2);
+      ctx.fillStyle = "#fff"; ctx.fillRect(px + z * .2, py + z * .45, z * .6, z * .1);
+    }
+  }
+  // Messstellen
+  ctx.font = `600 ${Math.max(11, z * 0.9)}px system-ui, sans-serif`;
+  ctx.textBaseline = "middle";
+  lv.sensoren.forEach((s) => {
+    const cx = (s.x + .5) * z, cy = (s.y + .5) * z;
+    ctx.beginPath(); ctx.arc(cx, cy, z * .55, 0, 2 * Math.PI);
+    ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#111"; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, z * .18, 0, 2 * Math.PI); ctx.fillStyle = "#111"; ctx.fill();
+    const txt = `${s.n} ${zahl(temp[idx(s.x, s.y)], 1)} °C`;
+    const tb = ctx.measureText(txt).width;
+    let tx = cx + z * .8; if (tx + tb + 6 > b) tx = cx - z * .8 - tb - 6;
+    let ty = cy - z * 1.1; if (ty < z * .6) ty = cy + z * 1.1;
+    ctx.fillStyle = "rgba(255,255,255,.88)"; ctx.fillRect(tx - 3, ty - z * .6, tb + 6, z * 1.2);
+    ctx.fillStyle = "#111"; ctx.fillText(txt, tx, ty);
+  });
+  if (cursor.sichtbar) {
+    ctx.lineWidth = 2; ctx.strokeStyle = "#000"; ctx.strokeRect(cursor.x * z + 1, cursor.y * z + 1, z - 2, z - 2);
+    ctx.strokeStyle = "#fff"; ctx.strokeRect(cursor.x * z + 3, cursor.y * z + 3, z - 6, z - 6);
+  }
+  if (explodiert) {
+    ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, h / 2 - 22, b, 44);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = "700 20px system-ui, sans-serif";
+    ctx.fillText("💥 r = " + zahl(r, 2) + " > " + zahl(0.25, 2), b / 2, h / 2); ctx.textAlign = "left";
+  }
+}
+
+function verlaufZeichnen() {
+  const b = verlaufCv.clientWidth, h = verlaufCv.clientHeight;
+  vctx.clearRect(0, 0, b, h);
+  const lv = L();
+  const tEnde = lv.labor ? Math.max(10, t) : lv.ende;
+  const pl = 30, pr = 6, pt = 6, pb = 16;
+  const X = (s) => pl + (b - pl - pr) * s / tEnde, Y = (v) => pt + (h - pt - pb) * (1 - Math.max(0, Math.min(100, v)) / 100);
+  vctx.strokeStyle = css("--rahmen"); vctx.lineWidth = 1; vctx.fillStyle = css("--schwach");
+  vctx.font = "11px system-ui, sans-serif"; vctx.textBaseline = "middle";
+  for (const v of [0, 50, 100]) { vctx.beginPath(); vctx.moveTo(pl, Y(v)); vctx.lineTo(b - pr, Y(v)); vctx.stroke(); vctx.fillText(v + "°", 2, Y(v)); }
+  vctx.textBaseline = "alphabetic"; vctx.fillText("0 s", pl, h - 3);
+  const ende = (lv.labor ? zahl(tEnde, 0) : tEnde) + " s"; vctx.fillText(ende, b - pr - vctx.measureText(ende).width, h - 3);
+  const farben = [css("--blau"), "#c0141e"];
+  lv.sensoren.forEach((s, k) => {
+    if (s.ziel) {
+      vctx.setLineDash([4, 3]); vctx.strokeStyle = farben[k]; vctx.beginPath(); vctx.moveTo(pl, Y(s.wert)); vctx.lineTo(b - pr, Y(s.wert)); vctx.stroke(); vctx.setLineDash([]);
+    }
+    vctx.strokeStyle = farben[k]; vctx.lineWidth = 2; vctx.beginPath();
+    const n = verlauf.length, dtv = n > 1 ? t / (n - 1) : 0;
+    verlauf.forEach((w, j) => { const px = X(j * dtv), py = Y(w[k]); j ? vctx.lineTo(px, py) : vctx.moveTo(px, py); });
+    vctx.stroke(); vctx.lineWidth = 1;
+  });
+}
+
+function werteZeigen() {
+  const lv = L(), w = messwerte();
+  let html = `<div><span>${T.zeit}</span><strong>${zahl(t, 2)} s${lv.labor ? "" : " / " + lv.ende + " s"}</strong></div>`;
+  lv.sensoren.forEach((s, k) => {
+    let zusatz = "";
+    if (s.ziel === "min") zusatz = ` (${T.min} ${s.wert} °C)`;
+    if (s.ziel === "max") zusatz = ` (${T.max} ${s.wert} °C)`;
+    html += `<div><span>${T.messstelle} ${s.n}${zusatz}</span><strong>${zahl(w[k], 1)} °C</strong></div>`;
+  });
+  const m = lv.max;
+  const zeile = (name, art, mx) => (mx > 0 && mx !== Infinity) ? `<div><span>${name}</span><strong>${anzahl(art)} / ${mx}</strong></div>` : "";
+  html += zeile(T.heizpunkte, HEIZ, m.heiz) + zeile(T.kuehlpunkte, KUEHL, m.kuehl) + zeile(T.waende, WAND, m.wand);
+  document.getElementById("werte").innerHTML = html;
+}
+function allesZeichnen() { zeichnen(); verlaufZeichnen(); werteZeigen(); }
+
+/* ---------- Hilfen ---------- */
+function zahl(v, n) {
+  if (!isFinite(v)) return "∞";
+  if (Math.abs(v) >= 1e6) return v.toExponential(1);
+  return v.toLocaleString(SPRACHE === "de" ? "de-DE" : "en-GB", { minimumFractionDigits: n, maximumFractionDigits: n });
+}
+function meldung(txt, art) { const m = document.getElementById("meldung"); m.textContent = txt; m.className = "meldung " + (art || ""); }
+
+/* ---------- Bedienung ---------- */
+let werkzeug = "heiz";
+const ARTEN = { heiz: HEIZ, kuehl: KUEHL, wand: WAND, radier: NORMAL };
+function werkzeugWaehlen(w) {
+  werkzeug = w;
+  document.querySelectorAll("[data-werkzeug]").forEach((k) => k.setAttribute("aria-pressed", String(k.dataset.werkzeug === w)));
+}
+function anwenden(x, y, still) {
+  if (x < 0 || y < 0 || x >= NX || y >= NY) return;
+  const art = ARTEN[werkzeug], i = idx(x, y);
+  if (typ[i] === art) return;
+  if (gesperrt(x, y, art)) { if (!still) meldung(T.gesperrt, "schlecht"); return; }
+  const lim = { [HEIZ]: L().max.heiz, [KUEHL]: L().max.kuehl, [WAND]: L().max.wand }[art];
+  if (art !== NORMAL && anzahl(art) >= lim) {
+    const name = { [HEIZ]: T.heizpunkte, [KUEHL]: T.kuehlpunkte, [WAND]: T.waende }[art];
+    meldung(T.limit(name), "schlecht"); return;
+  }
+  typ[i] = art;
+  if (art === HEIZ || art === KUEHL) temp[i] = fixwert(i);
+  if (art === NORMAL || art === WAND) {
+    // Temperatur aus Nachbarn mitteln, damit kein Sprung entsteht
+    let s = 0, n = 0;
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([dx, dy]) => {
+      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= NX || yy >= NY) return;
+      const j = idx(xx, yy); if (typ[j] === WAND) return; s += temp[j]; n++;
+    });
+    temp[i] = n ? s / n : L().t0;
+  }
+  if (fertig && !explodiert) { fertig = false; }
+  if (!still) meldung("", "");
+  allesZeichnen();
+}
+function zelleAus(ev) {
+  const rect = feld.getBoundingClientRect();
+  return { x: Math.floor((ev.clientX - rect.left) / rect.width * NX), y: Math.floor((ev.clientY - rect.top) / rect.height * NY) };
+}
+let malt = false;
+feld.addEventListener("pointerdown", (ev) => {
+  malt = true; feld.setPointerCapture(ev.pointerId);
+  const c = zelleAus(ev); cursor.x = Math.max(0, Math.min(NX - 1, c.x)); cursor.y = Math.max(0, Math.min(NY - 1, c.y));
+  anwenden(c.x, c.y, false); ev.preventDefault();
+});
+feld.addEventListener("pointermove", (ev) => { if (malt) { const c = zelleAus(ev); anwenden(c.x, c.y, true); } });
+const malEnde = () => { malt = false; };
+feld.addEventListener("pointerup", malEnde); feld.addEventListener("pointercancel", malEnde);
+feld.addEventListener("focus", () => { cursor.sichtbar = true; zeichnen(); });
+feld.addEventListener("blur", () => { cursor.sichtbar = false; zeichnen(); });
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT") return;
+  const k = ev.key;
+  if (["1", "2", "3", "4"].includes(k)) { werkzeugWaehlen(["heiz", "kuehl", "wand", "radier"][+k - 1]); return; }
+  if (k === "p" || k === "P") { startStopp(); return; }
+  if (ev.target !== feld) return;
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k];
+  if (d) {
+    cursor.x = Math.max(0, Math.min(NX - 1, cursor.x + d[0])); cursor.y = Math.max(0, Math.min(NY - 1, cursor.y + d[1]));
+    zeichnen(); ev.preventDefault();
+    document.getElementById("feld-hilfe").setAttribute("aria-label", `${T.bewegt} ${cursor.x + 1}, ${cursor.y + 1}`);
+  } else if (k === " " || k === "Enter") { anwenden(cursor.x, cursor.y, false); ev.preventDefault(); }
+});
+document.querySelectorAll("[data-werkzeug]").forEach((k) => k.addEventListener("click", () => werkzeugWaehlen(k.dataset.werkzeug)));
+
+function knopfText() {
+  document.getElementById("start").textContent = laeuft ? T.pause : T.start;
+}
+function startStopp() {
+  if (fertig) { temperaturReset(); meldung("", ""); }
+  if (bewegungAus) {
+    // ohne Animation: direkt bis zum Ende rechnen
+    const ziel = L().labor ? 10 : L().ende - t;
+    vorruecken(ziel); allesZeichnen(); knopfText(); return;
+  }
+  laeuft = !laeuft; knopfText();
+  if (laeuft) { letzte = performance.now(); requestAnimationFrame(schleife); }
+}
+let letzte = 0;
+function schleife(jetzt) {
+  if (!laeuft) return;
+  const real = Math.min(0.1, (jetzt - letzte) / 1000); letzte = jetzt;
+  vorruecken(real * tempo);
+  allesZeichnen();
+  if (laeuft) requestAnimationFrame(schleife); else knopfText();
+}
+document.getElementById("start").addEventListener("click", startStopp);
+document.getElementById("schritt").addEventListener("click", () => {
+  if (fertig) { temperaturReset(); meldung("", ""); }
+  vorruecken(0.5); allesZeichnen();
+});
+document.getElementById("zurueck").addEventListener("click", () => { laeuft = false; temperaturReset(); meldung("", ""); knopfText(); allesZeichnen(); });
+document.getElementById("leeren").addEventListener("click", () => levelLaden(levelNr));
+document.getElementById("tempo").addEventListener("click", (ev) => {
+  tempo = tempo === 1 ? 4 : 1; ev.currentTarget.setAttribute("aria-pressed", String(tempo === 4));
+});
+const regler = document.getElementById("rregler");
+function reglerAnzeigen() {
+  r = parseFloat(regler.value);
+  document.getElementById("rwert").textContent = zahl(r, 2);
+  document.getElementById("dtinfo").textContent = T.dtinfo(zahl(dt(), 4), zahl(dtMax, 4));
+  document.getElementById("warnung").textContent = r > 0.25 ? T.instabil : "";
+  regler.setAttribute("aria-valuetext", zahl(r, 2) + (r > 0.25 ? " – " + T.instabil : ""));
+}
+regler.addEventListener("input", reglerAnzeigen);
+
+function levelListe() {
+  const sel = document.getElementById("level");
+  let g = []; try { g = JSON.parse(localStorage.getItem("spiel-waermeleitung-geschafft") || "[]"); } catch (e) { g = []; }
+  sel.innerHTML = "";
+  T.level.forEach((lv, i) => { const o = document.createElement("option"); o.value = i; o.textContent = lv.name + (g.includes(i) ? " ✔" : ""); sel.appendChild(o); });
+  sel.value = String(levelNr);
+}
+document.getElementById("level").addEventListener("change", (ev) => levelLaden(+ev.target.value));
+function aufgabeZeigen() {
+  const lv = T.level[levelNr];
+  document.getElementById("aufgabe").innerHTML = `<strong>${lv.name}</strong><br>` + (L().labor ? T.labor : lv.text);
+}
+
+/* ---------- Texte setzen ---------- */
+document.querySelectorAll("[data-t]").forEach((el) => { const v = T[el.dataset.t]; if (typeof v === "string") el.textContent = v; });
+document.getElementById("werkzeuge").setAttribute("aria-label", T.werkzeuge);
+document.querySelectorAll("[data-werkzeug]").forEach((k) => { k.textContent = T[k.dataset.werkzeug]; });
+document.getElementById("schritt").textContent = T.schritt;
+document.getElementById("zurueck").textContent = T.zurueck;
+document.getElementById("leeren").textContent = T.leeren;
+document.getElementById("tempo").textContent = T.tempo;
+document.getElementById("mathe-text").innerHTML = T.matheHtml;
+feld.setAttribute("aria-label", T.titel);
+knopfText();
+reglerAnzeigen();
+levelListe();
+levelLaden(0);
+if (new URLSearchParams(location.search).get("demo") === "1") { vorruecken(4.5); allesZeichnen(); }
+window.addEventListener("resize", groesse);
+groesse();
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+stages:
+  - test
+
+test-syntax:
+  stage: test
+  image: python:3.11-slim
+  tags:
+    - docker
+  script:
+    - python3 -m py_compile show.py
+    - test -f index.html
+    - test -f README.md
+    - test -f screenshot.png
+    - bash -n start-waermeleitung
+    # keine externen Ressourcen (Skripte, Stylesheets, Bilder, Fonts)
+    - "! grep -nE '<(script|link|img|iframe|source)[^>]+(src|href)=\"https?://|url\\([\"\x27]?https?://|@import +[\"\x27]?https?://' index.html"
+
+test-js:
+  stage: test
+  image: node:22-alpine
+  tags:
+    - docker
+  script:
+    - node -e 'const s=require("fs").readFileSync("index.html","utf8");const m=[...s.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)];if(!m.length)process.exit(1);require("fs").writeFileSync("/tmp/app.js",m.map(x=>x[1]).join("\n;\n"))'
+    - node --check /tmp/app.js
